@@ -1,0 +1,72 @@
+name: Release assets
+on:
+  push:
+    branches: ['main', 'ci/**']
+    tags: ['v*', 'rev*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  kibot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Generate files with KiBot
+        uses: INTI-CMNB/KiBot@v2_k10
+        with:
+          config: kicad/parasite.kibot.yaml
+          dir: output
+          schema: kicad/parasite.kicad_sch
+          board: kicad/parasite.kicad_pcb
+      - name: Package assets
+        run: |
+          # KiBot runs as root in docker: output is root-owned
+          sudo chown -R "$USER" . 2>/dev/null || true
+          sudo sed -i '1s/LCSC$/LCSC Part #/; 1s/,LCSC"$/,LCSC Part #"/; 1s/"LCSC"$/"LCSC Part #"/' output/JLCPCB_KiBot/*_jlcpcb_bom.csv || true
+          cd output && zip -r ../parasite-kibot-all.zip .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: parasite-kibot
+          path: |
+            parasite-kibot-all.zip
+            output/JLCPCB/*.zip
+            output/JLCPCB_KiBot/*
+            output/PCBWay/*.zip
+            output/Elecrow/*.zip
+            output/FusionPCB/*.zip
+            output/**/*.pdf
+            output/3D/*
+            output/BOM/*
+            output/iBoM/*
+      - name: Update README renders in docs/
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p docs
+          cp output/3D/*3D_top_*.png docs/pcb-top.png
+          cp output/3D/*3D_bottom_*.png docs/pcb-bottom.png
+          cp output/3D/*3D_angled_*.png docs/pcb-angled.png
+          p=$(ls output/3D/*perspective*.png 2>/dev/null | head -1); [ -n "$p" ] && cp "$p" docs/pcb-perspective.png || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs
+          git diff --cached --quiet || { git commit -m "docs: update 3D renders [skip ci]" && git push; }
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [kibot]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { path: dl }
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: |
+            dl/parasite-kibot/parasite-kibot-all.zip
+            dl/parasite-kibot/output/JLCPCB/*.zip
+            dl/parasite-kibot/output/JLCPCB_KiBot/*
+            dl/parasite-kibot/output/PCBWay/*.zip
+            dl/parasite-kibot/output/Elecrow/*.zip
+            dl/parasite-kibot/output/FusionPCB/*.zip
+            dl/parasite-kibot/output/BOM/*
+            dl/parasite-kibot/output/PDF/*
+            dl/parasite-kibot/output/3D/*

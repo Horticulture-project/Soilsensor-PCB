@@ -1,3 +1,8 @@
 *.swp
 .vscode
 .DS_Store
+*-backups/
+fp-info-cache
+output/
+*.lck
+*.kicad_prl

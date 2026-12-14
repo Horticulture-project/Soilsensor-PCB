@@ -1,0 +1,223 @@
+# KiBot configuration for parasite.
+# Run by .github/workflows/release.yml (INTI-CMNB/KiBot@v2_k10).
+kibot:
+  version: 1
+
+preflight:
+  run_erc: false   # run ERC/DRC in KiCad before tagging
+  run_drc: false
+
+global:
+  output: '%f-%i_%r.%x'   # %r = title block revision
+
+# Fab house templates (built into KiBot; vendored copies are rejected because of reserved _filter names). Gerbers + drill + zip per house.
+# JLCPCB position/BOM are generated below instead (DNP handling, LCSC header).
+import:
+  - file: JLCPCB
+    definitions:
+      _KIBOT_POS_ENABLED: false
+      _KIBOT_BOM_ENABLED: false
+  - file: PCBWay
+  - file: Elecrow
+  - file: FusionPCB
+
+filters:
+  # Not placed by the assembly house: THT sockets/test loop (J*) and THT LEDs (D*)
+  - name: dnp_parts
+    type: generic
+    comment: Do-not-place parts
+    exclude_any:
+      - column: Reference
+        regex: '^(BT1|J1|TP1|TP2|TP3|TP4|TP5|TP6|TP7)$'
+  - name: docs_bom_filter
+    type: generic
+    comment: Not in the documentation BOM (mounting holes, power symbols)
+    exclude_any:
+      - column: Reference
+        regex: '^(#|MH).*'
+  - name: jlc_bom_filter
+    type: generic
+    comment: Not for the JLCPCB BOM (DNP, logos, test points, power symbols, fiducials, mounting holes)
+    exclude_any:
+      - column: Reference
+        regex: '^(G|#|TP|F|MH).*'
+      - column: Reference
+        regex: '^(BT1|J1|TP1|TP2|TP3|TP4|TP5|TP6|TP7)$'
+
+variants: []
+
+outputs:
+  - name: jlcpcb_bom
+    comment: BOM in JLCPCB assembly format
+    type: bom
+    dir: JLCPCB_KiBot
+    options:
+      output: '%f_jlcpcb_bom.%x'
+      format: CSV
+      exclude_filter: jlc_bom_filter
+      ref_separator: ','
+      group_fields: ['LCSC', 'Value', 'Footprint']
+      columns:
+        - field: Value
+          name: Comment
+        - field: References
+          name: Designator
+        - Footprint
+        - LCSC
+      csv:
+        hide_pcb_info: true
+        hide_stats_info: true
+        quote_all: true
+
+  - name: jlcpcb_cpl
+    comment: Pick and place in JLCPCB format
+    type: position
+    dir: JLCPCB_KiBot
+    options:
+      output: '%f_jlcpcb_cpl.%x'
+      format: CSV
+      units: millimeters
+      separate_files_for_front_and_back: false
+      only_smd: true
+      dnf_filter: dnp_parts
+      columns:
+        - id: Ref
+          name: Designator
+        - Val
+        - Package
+        - id: PosX
+          name: 'Mid X'
+        - id: PosY
+          name: 'Mid Y'
+        - id: Rot
+          name: Rotation
+        - id: Side
+          name: Layer
+
+  - name: bom_html
+    comment: Documentation BOM, with DigiKey/LCSC/manufacturer numbers
+    type: bom
+    dir: BOM
+    options: &bom_options
+      exclude_filter: docs_bom_filter
+      format: HTML
+      ref_separator: ','
+      group_fields: ['LCSC', 'Value', 'Footprint']
+      columns:
+        - field: References
+          name: References
+        - Quantity Per PCB
+        - Value
+        - Footprint
+        - field: manf#
+          name: Manufacturer PN
+        - field: LCSC
+          name: LCSC
+        - field: digikey#
+          name: DigiKey
+        - field: manf
+          name: Manufacturer
+
+  - name: bom_xlsx
+    comment: BOM for spreadsheets (KiCost-compatible field names manf#/digikey#)
+    type: bom
+    dir: BOM
+    options:
+      <<: *bom_options
+      format: XLSX
+
+  - name: bom_csv
+    comment: BOM as CSV
+    type: bom
+    dir: BOM
+    options:
+      <<: *bom_options
+      format: CSV
+      csv: {hide_pcb_info: true, hide_stats_info: true}
+
+  - name: schematic_pdf
+    type: pdf_sch_print
+    dir: PDF
+
+  - name: pcb_top_pdf
+    type: pdf_pcb_print
+    dir: PDF
+    options: {output: '%f-top-%r.%x'}
+    layers: [F.Cu, F.SilkS, Edge.Cuts]
+
+  - name: pcb_bottom_pdf
+    type: pdf_pcb_print
+    dir: PDF
+    options: {output: '%f-bottom-%r.%x', mirror: true}
+    layers: [B.Cu, B.SilkS, Edge.Cuts]
+
+  - name: ibom
+    comment: Interactive HTML BOM
+    type: ibom
+    dir: iBoM
+    options:
+      dnp_field: ''
+      include_tracks: true
+
+  - name: step
+    comment: 3D model
+    type: step
+    dir: 3D
+
+  - name: render_top
+    comment: 3D render, top (KiCad ray tracer)
+    type: render_3d
+    dir: 3D
+    options:
+      view: top
+      output: '%f-3D_top_%r.%x'
+      ray_tracing: true
+      auto_crop: true
+      width: 1600
+      use_cli: true
+
+  - name: render_bottom
+    comment: 3D render, bottom
+    type: render_3d
+    dir: 3D
+    options:
+      view: bottom
+      output: '%f-3D_bottom_%r.%x'
+      ray_tracing: true
+      auto_crop: true
+      width: 1600
+      use_cli: true
+
+  - name: render_angled
+    comment: 3D render, angled (KiCad ray tracer, orthographic)
+    type: render_3d
+    dir: 3D
+    options:
+      view: top
+      output: '%f-3D_angled_%r.%x'
+      rotate_degrees: true
+      rotate_x: 45
+      rotate_z: -25
+      ray_tracing: true
+      auto_crop: true
+      width: 1600
+      use_cli: true
+
+  - name: render_perspective
+    comment: 3D render with perspective camera (Blender + pcb2blender)
+    type: blender_export
+    dir: 3D
+    options:
+      pcb3d: {}
+      camera:
+        type: perspective
+      render_options:
+        samples: 64
+        resolution_x: 1920
+        resolution_y: 1080
+        auto_crop: true
+      point_of_view:
+        - view: top
+          rotate_x: 40
+          rotate_z: -20
+          file_id: _perspective
